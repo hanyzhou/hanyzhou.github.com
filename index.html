@@ -6,6 +6,24 @@
 	<link rel = "shortcut icon" href='images/favicon.ico'> 
     <link rel="stylesheet" type="text/css" media="screen" href="stylesheets/stylesheet.css">
     <title>Hanyzhou</title>
+    <style>
+      #main_content .preview-button {
+        display: inline-block;
+        padding: 12px 18px;
+        border-radius: 6px;
+        background: #23435e;
+        color: #fff;
+        line-height: 20px;
+        text-decoration: none;
+      }
+      #main_content .preview-button:hover {
+        background: #172f44;
+      }
+      #main_content .preview-button:focus-visible {
+        outline: 2px solid #23435e;
+        outline-offset: 3px;
+      }
+    </style>
   </head>
   <body>
 	   <div id="header_wrap" class="outer">
@@ -20,7 +38,7 @@
     <!-- MAIN CONTENT -->
     <div id="main_content_wrap" class="outer">
       <section id="main_content" class="inner">
-        <p><a href="/climbing-frame/">游乐架 3D 预览</a></p>
+        <p><a class="preview-button" href="/climbing-frame/">游乐架 3D 预览</a></p>
       </section>
     </div>
   </body>

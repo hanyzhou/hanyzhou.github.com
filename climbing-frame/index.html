@@ -21,6 +21,9 @@
         <svg class="enter-fullscreen" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg>
         <svg class="exit-fullscreen" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h6V3m12 6h-6V3M3 15h6v6m12-6h-6v6"/></svg>
       </button>
+      <a class="btn model-tool parts-jump" aria-controls="model-info" aria-expanded="true" href="#model-info-title" title="元件统计" aria-label="元件统计">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+      </a>
       <label class="btn model-tool pipe-colors" title="框架配色">
         <select data-pipe-palette aria-label="框架配色">
           <option value="qdf">经典四色 · 原序</option>
@@ -351,6 +354,95 @@ body{padding:0;overflow:hidden}
     } catch {
       status.textContent = '当前浏览器无法进入网页全屏。';
     }
+  });
+}
+</script>
+<section class="model-info" id="model-info" aria-labelledby="model-info-title">
+  <div class="model-info-heading">
+    <h1 id="model-info-title" tabindex="-1">模型信息</h1>
+    <button class="btn" type="button" data-close-model-info>关闭</button>
+  </div>
+  <h2>元件统计</h2>
+  <p>管件 444 根 · 连接件 239 个 · 板件 58 块</p>
+  <div class="parts-tables">
+    <table><caption>管件</caption><thead><tr><th scope="col">元件</th><th scope="col">数量</th></tr></thead><tbody>
+<tr><th scope="row">15 cm 管</th><td>135</td></tr>
+<tr><th scope="row">25 cm 管</th><td>9</td></tr>
+<tr><th scope="row">35 cm 管</th><td>300</td></tr>
+</tbody></table>
+    <table><caption>连接件</caption><thead><tr><th scope="col">元件</th><th scope="col">数量</th></tr></thead><tbody>
+<tr><th scope="row">一字接头</th><td>4</td></tr>
+<tr><th scope="row">转角接头</th><td>11</td></tr>
+<tr><th scope="row">平面三通</th><td>56</td></tr>
+<tr><th scope="row">立体三通</th><td>30</td></tr>
+<tr><th scope="row">平面四通</th><td>44</td></tr>
+<tr><th scope="row">立体四通</th><td>52</td></tr>
+<tr><th scope="row">五通</th><td>32</td></tr>
+<tr><th scope="row">六通</th><td>6</td></tr>
+<tr><th scope="row">45° 弯接头</th><td>4</td></tr>
+</tbody></table>
+    <table><caption>板件</caption><thead><tr><th scope="col">元件</th><th scope="col">数量</th></tr></thead><tbody>
+<tr><th scope="row">40 × 40 cm 大板</th><td>14</td></tr>
+<tr><th scope="row">40 × 20 cm 小板</th><td>18</td></tr>
+<tr><th scope="row">蜂巢板</th><td>8</td></tr>
+<tr><th scope="row">九洞板</th><td>3</td></tr>
+<tr><th scope="row">数字迷宫板</th><td>1</td></tr>
+<tr><th scope="row">透明围板</th><td>13</td></tr>
+<tr><th scope="row">透明洞洞板</th><td>1</td></tr>
+</tbody></table>
+    <table><caption>特殊件与软装</caption><thead><tr><th scope="col">元件</th><th scope="col">数量</th></tr></thead><tbody>
+<tr><th scope="row">40 × 30 cm 攀爬网</th><td>2 张</td></tr>
+<tr><th scope="row">40 × 40 cm 攀爬网</th><td>3 张</td></tr>
+<tr><th scope="row">80 × 80 cm 攀爬网</th><td>1 张</td></tr>
+<tr><th scope="row">彩虹荡桥</th><td>1 组（12 根中间踏杆、2 根端管、2 条桥索；端管已计入管件）</td></tr>
+<tr><th scope="row">拉绳</th><td>4 条</td></tr>
+<tr><th scope="row">绑带</th><td>4 条</td></tr>
+<tr><th scope="row">吊环</th><td>2 只</td></tr>
+<tr><th scope="row">滑梯、方向盘、彩虹门、蹦床</th><td>各 1 件</td></tr>
+<tr><th scope="row">太空舱板、透明半球罩</th><td>各 1 件</td></tr>
+<tr><th scope="row">球池</th><td>1 组（8 段围挡）</td></tr>
+<tr><th scope="row">海洋球</th><td>66 颗</td></tr>
+<tr><th scope="row">双座沙发、地毯、沙发搭毯</th><td>各 1 件</td></tr>
+</tbody></table>
+  </div>
+  <p class="parts-download"><a class="btn btn-primary" download="model-1-parts-list.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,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">下载清单</a></p>
+  <p class="parts-note">按当前三维模型统计。螺丝、卡扣的新版用量未确认。</p>
+</section>
+<style>
+body{overflow:auto}
+#model-one-view:fullscreen .parts-jump{display:none}
+.model-info{box-sizing:border-box;max-width:1120px;margin:0 auto;padding:24px clamp(14px,4vw,44px) 34px;color:var(--foreground)}
+.model-info h1,.model-info h2{margin:0 0 8px}
+.model-info h2{font-size:1.1rem}
+.model-info p{margin:0 0 16px}
+.parts-tables{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:20px 24px}
+.parts-tables table{width:100%;border-collapse:collapse;text-align:left}
+.parts-tables caption{text-align:left;font-weight:650;padding:0 8px 6px}
+.parts-tables th,.parts-tables td{padding:7px 8px;border-bottom:1px solid #d9e1e5;vertical-align:top}
+.parts-tables tbody th{font-weight:400}
+.model-info-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.model-info-heading h1{margin:0}
+.model-info .parts-download{margin:20px 0 0}
+.parts-download a{display:inline-block;text-decoration:none}
+.model-info .parts-note{margin:16px 0 0;color:#465e6b}
+@media(max-width:650px){.parts-tables{grid-template-columns:1fr}}
+</style>
+<script>
+{
+  const panel = document.getElementById('model-info');
+  const heading = document.getElementById('model-info-title');
+  const open = document.querySelector('.parts-jump');
+  open.addEventListener('click', event => {
+    event.preventDefault();
+    panel.hidden = false;
+    open.setAttribute('aria-expanded', 'true');
+    panel.scrollIntoView({block:'start'});
+    heading.focus({preventScroll:true});
+  });
+  panel.querySelector('[data-close-model-info]').addEventListener('click', () => {
+    panel.hidden = true;
+    open.setAttribute('aria-expanded', 'false');
+    open.focus();
   });
 }
 </script>
