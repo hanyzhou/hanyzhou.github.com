@@ -211,7 +211,6 @@ async function startClimbingViewer(root, assembly=null){
     layout(location=0) in vec3 pos;
     layout(location=1) in vec3 normal;
     uniform mat4 vp;
-    uniform vec2 shadowOffset;
     uniform bool shadowPass;
     uniform mat4 lightVP;
     out vec3 N;
@@ -219,7 +218,7 @@ async function startClimbingViewer(root, assembly=null){
     out vec4 lightPos;
     void main(){
       vec3 p=pos;
-      if(shadowPass)p=vec3(pos.x+(pos.y+.002)/.65+shadowOffset.x,-.002,pos.z+(pos.y+.002)*.20/.65+shadowOffset.y);
+      if(shadowPass)p=vec3(pos.x+(pos.y+.002)/.65,-.002,pos.z+(pos.y+.002)*.20/.65);
       gl_Position=vp*vec4(p,1.0);N=normal;worldPos=p;lightPos=lightVP*vec4(pos,1.0);
     }`;
   const frag = `#version 300 es
@@ -241,6 +240,8 @@ async function startClimbingViewer(root, assembly=null){
     uniform bool shadowMapEnabled;
     uniform bool movingCamera;
     uniform sampler2D lightDepth;
+    uniform sampler2D groundShadow;
+    uniform bool groundShadowEnabled;
     uniform float shadowOpacity;
     uniform vec3 cameraEye;
     uniform vec4 inspection;
@@ -282,9 +283,7 @@ async function startClimbingViewer(root, assembly=null){
         if(worldPos.x<${room.windowX}||worldPos.x>${room.floorEndX}||
            worldPos.z<${room.bedroomZ}||worldPos.z>${room.kitchenZ}||
            (worldPos.x<${room.returnX}&&(worldPos.z<${room.bedroomWindowZ}||worldPos.z>${room.kitchenWindowZ})))discard;
-        float windowSpread=smoothstep(${room.bedroomZ},${room.bedroomWindowZ},worldPos.z)*
-          (1.0-smoothstep(${room.kitchenWindowZ},${room.kitchenZ},worldPos.z));
-        outColor=vec4(.22,.23,.24,shadowOpacity*windowSpread);
+        outColor=vec4(0.0,0.0,0.0,shadowOpacity);
         return;
       }
       if(roomSurface!=0){
@@ -310,6 +309,17 @@ async function startClimbingViewer(root, assembly=null){
             smoothstep(-3.4,-2.75,p.z)*(1.0-smoothstep(-.55,.02,p.z));
           color*=.98+.035*grain(floor(tile))-.13*seam+.035*bevel+
             (.038+.025*lightSwitches.x*windowLight)*pebbled+.13*lightSwitches.x*windowLight;
+          if(groundShadowEnabled){
+            vec2 span=vec2(${room.floorEndX} - ${room.windowX},${room.kitchenZ} - ${room.bedroomZ});
+            vec2 uv=(p.xz-vec2(${room.windowX},${room.bedroomZ}))/span;
+            float cover=texture(groundShadow,uv).a*2.0;
+            for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+              if(x!=0||z!=0)cover+=texture(groundShadow,uv+vec2(float(x),float(z))*.046/span).a;
+            }
+            float spread=smoothstep(${room.bedroomZ},${room.bedroomWindowZ},p.z)*
+              (1.0-smoothstep(${room.kitchenWindowZ},${room.kitchenZ},p.z));
+            color*=1.0-.19*cover*.1*spread;
+          }
         }else if(roomSurface==3){
           float height=clamp((p.y-.69)/1.96,0.0,1.0);
           float reflection=.10*(1.0-smoothstep(.055,.30,abs(p.z+.68*p.y-.25)));
@@ -428,9 +438,11 @@ async function startClimbingViewer(root, assembly=null){
   const roomSurfaceLoc=gl.getUniformLocation(program,'roomSurface');
   const surfaceLoc=gl.getUniformLocation(program,'surface'),daylightLoc=gl.getUniformLocation(program,'daylight');
   const softLightingLoc=gl.getUniformLocation(program,'softLighting'),lightSwitchesLoc=gl.getUniformLocation(program,'lightSwitches');
-  const shadowPassLoc=gl.getUniformLocation(program,'shadowPass'),shadowOffsetLoc=gl.getUniformLocation(program,'shadowOffset');
+  const shadowPassLoc=gl.getUniformLocation(program,'shadowPass');
   const lightVPLoc=gl.getUniformLocation(program,'lightVP'),shadowMapLoc=gl.getUniformLocation(program,'shadowMapEnabled');
   const lightDepthLoc=gl.getUniformLocation(program,'lightDepth'),shadowOpacityLoc=gl.getUniformLocation(program,'shadowOpacity');
+  const groundShadowLoc=gl.getUniformLocation(program,'groundShadow'),groundShadowEnabledLoc=gl.getUniformLocation(program,'groundShadowEnabled');
+  gl.uniform1i(groundShadowLoc,1);
   const movingCameraLoc=gl.getUniformLocation(program,'movingCamera');
   function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
   function unit(a){const m=Math.hypot(...a)||1;return a.map(x=>x/m);}
@@ -465,6 +477,51 @@ async function startClimbingViewer(root, assembly=null){
     gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
     for(const l of [0,1]){gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,3,gl.FLOAT,false,24,l*12);}
     return {vao,count:vertices.length/6,weave:0,gloss:0,acrylic:0,colorGroup:null,...options};
+  }
+  function bakeGroundShadow(model,render){
+    const width=1024,height=768;
+    const texture=gl.createTexture(),framebuffer=gl.createFramebuffer(),stencil=gl.createRenderbuffer();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,stencil);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.STENCIL_INDEX8,width,height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.STENCIL_ATTACHMENT,gl.RENDERBUFFER,stencil);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+    const ready=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+    if(ready){
+      const dx=room.floorEndX-room.windowX,dz=room.kitchenZ-room.bedroomZ;
+      const floorVP=[2/dx,0,0,0, 0,0,0,0, 0,2/dz,0,0, -1-2*room.windowX/dx,-1-2*room.bedroomZ/dz,0,1];
+      gl.viewport(0,0,width,height);
+      gl.uniformMatrix4fv(vpLoc,false,floorVP);
+      gl.uniform1i(shadowPassLoc,1);
+      gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.enable(gl.STENCIL_TEST);
+      gl.clearStencil(0);gl.clear(gl.COLOR_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
+      gl.stencilFunc(gl.EQUAL,0,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.INCR);
+      gl.uniform1f(shadowOpacityLoc,1);
+      for(const p of model.opaque)if(!p.roomSurface)render(p,p.color,0);
+      gl.clear(gl.STENCIL_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform1f(shadowOpacityLoc,.2);
+      for(const p of model.transparent)if(p.surface===3)render(p,p.color,0);
+      gl.uniform1i(shadowPassLoc,0);
+      gl.disable(gl.STENCIL_TEST);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+    gl.deleteRenderbuffer(stencil);gl.deleteFramebuffer(framebuffer);
+    gl.activeTexture(gl.TEXTURE0);
+    if(ready)return texture;
+    gl.deleteTexture(texture);
+    return null;
   }
   function drapedThrow(){
     const length=36,width=40,vertices=[];
@@ -574,6 +631,17 @@ async function startClimbingViewer(root, assembly=null){
       if(node.name==='蹦床边框')return padKey;
       return isSofa(node)?~prim.material:prim.material+(canColor(node)?colorOffset:0);
     }
+    const materials=new Map();
+    function materialStyle(m){
+      if(materials.has(m))return materials.get(m);
+      const sofa=m<0,mat=m===matKey,pad=m===padKey,dome=m>=domeKey,ball=m>=ballKey&&!dome;
+      const colorable=m>=colorOffset&&!mat&&!pad&&!ball&&!dome;
+      const color=dome?[1,1,1,.24]:mat||pad?[...linearRGB(mat?'26282c':'182b46'),1]:
+        meta.materials[sofa?~m:ball?m-ballKey:colorable?m-colorOffset:m].pbrMetallicRoughness.baseColorFactor;
+      const style={color,sofa,weave:mat?1:0,gloss:ball?1:0,acrylic:dome?1:0,colorGroup:colorable?colorGroup(color):null};
+      materials.set(m,style);
+      return style;
+    }
     const phases=[], entries=[], ranges=[];
     for(const node of viewNodes){
       const prim=meta.meshes[node.mesh].primitives[0], material=bucketKey(node,prim);
@@ -586,8 +654,10 @@ async function startClimbingViewer(root, assembly=null){
         ['管件','接头','接头接口','45°弯接头','滑梯','滑梯侧栏','平台或围板','洞洞板','蜂巢板','球池围挡','彩虹荡桥'].includes(node.name)?1:0):0;
       const transparent=soft&&(surface===3||node.name==='太空舱透明罩');
       const layer=['管件','接头','接头接口','45°弯接头'].includes(node.name)?'pipes':['平台或围板','蜂巢板','亚克力地板','洞洞板','透明围板','透明洞洞板','玩具九洞板'].includes(node.name)?'panels':'special';
+      const style=materialStyle(material);
+      const styleKey=soft&&style.color[3]>=.99?JSON.stringify(style):material;
       const id=assembly?material+':'+phase+':'+part:transparent?material+':panel:'+entries.length:
-        fabric||surface?material+':'+fabric+':'+surface:material;
+        styleKey+':'+fabric+':'+surface;
       const bucketId=assembly?id:id+':'+layer;
       entries.push({node,prim,id:bucketId});
       if(!counts.has(bucketId))counts.set(bucketId,{count:0,material,phase,part,fabric,surface,layer,
@@ -626,13 +696,8 @@ async function startClimbingViewer(root, assembly=null){
     }
     const draws=[];
     for(const b of buckets.values()){
-      const m=b.material;
-      const sofa=m<0;
-      const mat=m===matKey, pad=m===padKey, dome=m>=domeKey, ball=m>=ballKey&&!dome;
-      const colorable=m>=colorOffset&&!mat&&!pad&&!ball&&!dome;
-      const color=dome?[1,1,1,.24]:mat||pad?[...linearRGB(mat?'26282c':'182b46'),1]:meta.materials[sofa?~m:dome?m-domeKey:ball?m-ballKey:colorable?m-colorOffset:m].pbrMetallicRoughness.baseColorFactor;
-      b.draw=makeBatch(b.vertices,{phase:b.phase,part:b.part,color,sofa,layer:b.layer,fabric:b.fabric,surface:b.surface,center:b.center,
-        weave:mat?1:0,gloss:ball?1:0,acrylic:dome?1:0,colorGroup:colorable?colorGroup(color):null});
+      b.draw=makeBatch(b.vertices,{...materialStyle(b.material),phase:b.phase,part:b.part,
+        layer:b.layer,fabric:b.fabric,surface:b.surface,center:b.center});
       draws.push(b.draw);
     }
     if(soft){
@@ -645,7 +710,11 @@ async function startClimbingViewer(root, assembly=null){
     function frame([low,high]){
       return {center:low.map((v,i)=>(v+high[i])/2),size:low.map((v,i)=>high[i]-v)};
     }
-    return {draws:draws.sort((a,b)=>b.color[3]-a.color[3]),...frame(bbox),phases:phases.map(frame),ranges,index:meta.extras?.review};
+    draws.sort((a,b)=>b.color[3]-a.color[3]);
+    return {draws,...(soft?{opaque:draws.filter(p=>p.color[3]>=.99),
+      overlays:draws.filter(p=>p.color[3]<.99&&!p.center),
+      transparent:draws.filter(p=>p.color[3]<.99&&p.center)}:{}),
+      ...frame(bbox),phases:phases.map(frame),ranges,index:meta.extras?.review};
   }
   const layerControls=[...root.querySelectorAll('[data-layer]')],lightControls=[...root.querySelectorAll('[data-light]')];
   const modelHome=[-2.38,.25,1,0,0],softHome=[2.79,.36,.91,0,0];
@@ -713,7 +782,8 @@ async function startClimbingViewer(root, assembly=null){
       }
       return;
     }
-    if(selected==='soft'&&!m.lightDepth){
+    const natural=selected==='soft'&&Boolean(lights[0]??1);
+    if(natural&&!m.lightDepth){
       const size=1536;
       const depth=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D,depth);
@@ -734,58 +804,34 @@ async function startClimbingViewer(root, assembly=null){
       gl.uniformMatrix4fv(vpLoc,false,lightVP);
       gl.uniform1i(daylightLoc,0);gl.uniform1i(shadowMapLoc,0);
       gl.disable(gl.BLEND);gl.depthMask(true);
-      for(const p of m.draws){
-        if(p.roomSurface||p.fabric===4||p.color[3]<.99)continue;
-        render(p,p.color,0);
-      }
+      for(const p of m.opaque)if(!p.roomSurface)render(p,p.color,0);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);
       gl.uniformMatrix4fv(vpLoc,false,vp);gl.uniform1i(daylightLoc,lights[0]??1);
       m.lightDepth=depth;m.lightVP=lightVP;gl.deleteFramebuffer(framebuffer);
     }
-    gl.uniform1i(shadowMapLoc,selected==='soft'?1:0);
-    if(selected==='soft'){
+    gl.uniform1i(shadowMapLoc,natural?1:0);
+    if(natural){
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,m.lightDepth);
       gl.uniform1i(lightDepthLoc,0);gl.uniformMatrix4fv(lightVPLoc,false,m.lightVP);
+      if(m.groundShadow===undefined){
+        m.groundShadow=bakeGroundShadow(m,render);
+        gl.viewport(0,0,w,h);
+        gl.uniformMatrix4fv(vpLoc,false,vp);
+      }
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,m.groundShadow);
+      gl.activeTexture(gl.TEXTURE0);
     }
+    gl.uniform1i(groundShadowEnabledLoc,natural&&m.groundShadow?1:0);
     const palette=combinations[paletteControl.value];
     gl.depthFunc(gl.LESS);
-    let shadowsDrawn=false;
-    function drawShadows(){
-      if(selected!=='soft'||!lights[0]||shadowsDrawn)return;
-      shadowsDrawn=true;
-      gl.enable(gl.BLEND);gl.depthMask(false);gl.enable(gl.STENCIL_TEST);
-      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-      gl.uniform1i(shadowPassLoc,1);
-      const opacity=moving?.09:.015;
-      const offsets=moving?[[0,0]]:[[0,0],[-.055,0],[.055,0],[0,-.055],[0,.055],[-.045,-.045],[-.045,.045],[.045,-.045],[.045,.045]];
-      for(const offset of offsets){
-        gl.uniform1f(shadowOpacityLoc,opacity);
-        gl.clearStencil(0);gl.clear(gl.STENCIL_BUFFER_BIT);
-        gl.stencilFunc(gl.EQUAL,0,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.INCR);
-        gl.uniform2fv(shadowOffsetLoc,offset);
-        for(const p of m.draws){
-          if(p.roomSurface||p.fabric===4||p.color[3]<.99)continue;
-          render(p,p.color,0);
-        }
-        gl.clear(gl.STENCIL_BUFFER_BIT);
-        gl.uniform1f(shadowOpacityLoc,moving?.018:.003);
-        for(const p of m.draws)if(p.surface===3)render(p,p.color,0);
-      }
-      gl.uniform1i(shadowPassLoc,0);gl.disable(gl.STENCIL_TEST);
-      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    }
-    const ordered=selected==='soft'?[...m.draws].sort((a,b)=>{
-      if((a.color[3]<.99)!==(b.color[3]<.99))return b.color[3]-a.color[3];
-      if(!a.center||!b.center)return 0;
-      const distance=p=>p.center.reduce((sum,value,i)=>sum+(value-eye[i])**2,0);
-      return distance(b)-distance(a);
-    }):m.draws;
+    const distance=p=>p.center.reduce((sum,value,i)=>sum+(value-eye[i])**2,0);
+    const ordered=selected==='soft'?[...m.opaque,...m.overlays,...m.transparent.map(p=>({p,distance:distance(p)}))
+      .sort((a,b)=>b.distance-a.distance).map(item=>item.p)]:m.draws;
     const layersVisible=layerControls.every(input=>input.checked);
     for(const p of ordered){
       if(selected==='full'&&((p.sofa&&!layersVisible)||(!p.sofa&&layerControls.some(input=>input.dataset.layer===p.layer&&!input.checked))))continue;
       if(front&&p.sofa)continue;
       const transparent=p.color[3]<.99;
-      if(transparent)drawShadows();
       if(transparent){gl.enable(gl.BLEND);gl.depthMask(false);}else{gl.disable(gl.BLEND);gl.depthMask(true);}
       const color=palette&&p.colorGroup!==null?[...qdfColors[palette[p.colorGroup]],p.color[3]]:p.color;
       if(p.fabric===4&&selected==='soft'&&!lights[0]&&!lights[1]&&!lights[2])continue;
@@ -793,7 +839,6 @@ async function startClimbingViewer(root, assembly=null){
       render(p,color);
       if(p.fabric===4)gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     }
-    drawShadows();
     if(front&&layersVisible){
       const sofa=m.draws.filter(p=>p.sofa);
       gl.disable(gl.BLEND);gl.depthMask(true);gl.colorMask(false,false,false,false);
@@ -835,12 +880,14 @@ async function startClimbingViewer(root, assembly=null){
     panY=Math.max(-limit,Math.min(limit,startY-2*dy/Math.max(1,canvas.clientHeight)));
   }
   canvas.addEventListener('pointerdown',e=>{
-    if(e.button!==0)return;
+    const rightDrag=e.pointerType==='mouse'&&e.button===2;
+    if(e.button!==0&&!rightDrag)return;
     if(pointers.size>=2)return;
     const touch=e.pointerType==='touch';
-    const pan=e.pointerType==='mouse'&&e.shiftKey;
+    const pan=e.pointerType==='mouse'&&e.button===0&&e.shiftKey;
     if(pointers.size&&(!touch||!pointers.values().next().value.touch))return;
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,travel:0,pan,touch});
+    const canSelect=e.button===0&&!pan;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,travel:0,pan,touch,canSelect});
     if(pointers.size===2){
       const [a,b]=pointers.values();
       a.travel=b.travel=Infinity;
@@ -878,7 +925,7 @@ async function startClimbingViewer(root, assembly=null){
   });
   canvas.addEventListener('pointerup',e=>{
     const point=pointers.get(e.pointerId);
-    if(selected==='review'&&point&&!point.pan&&point.travel<4){review.pin(e);requestDraw();}
+    if(selected==='review'&&point?.canSelect&&point.travel<4){review.pin(e);requestDraw();}
   });
   canvas.addEventListener('pointerleave',()=>{
     if(selected==='review'){review.leave();requestDraw();}
